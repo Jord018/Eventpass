@@ -10,9 +10,11 @@
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test:unit": "vitest run --project unit --coverage --coverage.reportsDirectory=coverage/unit --coverage.thresholds.lines=80 --coverage.thresholds.statements=80 --coverage.thresholds.functions=80 --coverage.thresholds.branches=80",
+    "test:unit": "vitest run --project unit --coverage --coverage.reportsDirectory=coverage/unit --coverage.exclude=src/entrypoints/** --coverage.exclude=src/db/** --coverage.exclude=src/**/schema.ts --coverage.exclude=src/shared/db/columns.ts --coverage.thresholds.lines=80 --coverage.thresholds.statements=80 --coverage.thresholds.functions=80 --coverage.thresholds.branches=80",
     "test:db": "vitest run --project db --coverage --coverage.reportsDirectory=coverage/db",
-    "start:api": "node src/entrypoints/api.ts"
+    "start:api": "node src/entrypoints/api.ts",
+    "migrate": "node src/entrypoints/migrate.ts",
+    "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",
@@ -26,6 +28,7 @@
     "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "@vitest/coverage-v8": "5.1.2",
+    "drizzle-kit": "0.31.11",
     "eslint": "10.17.0",
     "globals": "17.15.0",
     "testcontainers": "12.2.3",

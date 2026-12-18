@@ -14,6 +14,9 @@ pnpm install --frozen-lockfile
 pnpm lint        # ESLint, including the module boundary rule
 pnpm typecheck   # tsc --noEmit
 pnpm test:unit   # Vitest unit project; fails below 80% coverage (ADR 0002)
+pnpm test:db     # PostgreSQL 18.7 via Testcontainers (needs Docker)
+pnpm db:generate # after a schema change: writes the next SQL migration to drizzle/, review it by hand
+pnpm migrate     # applies pending migrations (needs the variables in .env.example)
 pnpm start:api   # needs the variables in .env.example
 ```
 
