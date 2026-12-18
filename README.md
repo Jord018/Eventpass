@@ -1,0 +1,20 @@
+# EventPass
+
+Event ticketing backend: a modular monolith on Node.js 26, Express, PostgreSQL and a native PostgreSQL worker.
+
+## Requirements
+
+- Node.js 26
+- pnpm 12 (`npm i -g pnpm@12.29.0`; Node 26 has no Corepack)
+
+## Commands
+
+```sh
+pnpm install --frozen-lockfile
+pnpm lint        # ESLint, including the module boundary rule
+pnpm typecheck   # tsc --noEmit
+pnpm test:unit   # Vitest unit project with coverage in coverage/unit
+pnpm start:api   # needs the variables in .env.example
+```
+
+Decisions are recorded in `docs/adr/`.
