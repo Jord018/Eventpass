@@ -10,7 +10,7 @@
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test:unit": "vitest run --project unit --coverage --coverage.reportsDirectory=coverage/unit",
+    "test:unit": "vitest run --project unit --coverage --coverage.reportsDirectory=coverage/unit --coverage.thresholds.lines=80 --coverage.thresholds.statements=80 --coverage.thresholds.functions=80 --coverage.thresholds.branches=80",
     "test:db": "vitest run --project db --coverage --coverage.reportsDirectory=coverage/db",
     "start:api": "node src/entrypoints/api.ts"
   },

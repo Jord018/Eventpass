@@ -13,7 +13,7 @@ Event ticketing backend: a modular monolith on Node.js 26, Express, PostgreSQL a
 pnpm install --frozen-lockfile
 pnpm lint        # ESLint, including the module boundary rule
 pnpm typecheck   # tsc --noEmit
-pnpm test:unit   # Vitest unit project with coverage in coverage/unit
+pnpm test:unit   # Vitest unit project; fails below 80% coverage (ADR 0002)
 pnpm start:api   # needs the variables in .env.example
 ```
 
