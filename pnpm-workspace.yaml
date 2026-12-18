@@ -1,0 +1,5 @@
+# Optional native addons pulled in by Testcontainers (docker-modem/ssh2); not needed to run containers.
+allowBuilds:
+  cpu-features: false
+  protobufjs: false
+  ssh2: false

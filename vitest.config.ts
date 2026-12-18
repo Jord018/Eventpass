@@ -13,11 +13,13 @@ export default defineConfig({
         test: { name: 'unit', include: ['test/unit/**/*.test.ts'] },
       },
       {
-        // Real PostgreSQL via Testcontainers from Phase 2; one shared container, files run sequentially.
+        // Real PostgreSQL via Testcontainers (needs Docker); one shared container, files run sequentially.
         test: {
           name: 'db',
           include: ['test/{integration,api,concurrency}/**/*.test.ts'],
+          globalSetup: ['test/support/global-setup.ts'],
           fileParallelism: false,
+          hookTimeout: 120_000,
         },
       },
     ],
