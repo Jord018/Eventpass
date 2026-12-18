@@ -41,8 +41,8 @@ export type ConflictCode =
   | 'INSUFFICIENT_INVENTORY'
   | 'RESERVATION_EXPIRED'
   | 'ALREADY_CHECKED_IN'
-  | 'IDEMPOTENCY_KEY_REUSED';
-
+  | 'IDEMPOTENCY_KEY_REUSED'
+  | 'IDEMPOTENCY_KEY_IN_PROGRESS';
 export class ConflictError extends AppError {
   constructor(code: ConflictCode, message: string, details?: unknown) {
     // Blueprint 4.4 maps a reused idempotency key to 422, other conflicts to 409.
