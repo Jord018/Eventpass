@@ -14,7 +14,9 @@ function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (value !== null && typeof value === 'object') {
     const obj = value as Record<string, unknown>;
-    return Object.fromEntries(Object.keys(obj).sort().map((k) => [k, canonical(obj[k])]));
+    // Code-unit order, not localeCompare: the hash must not depend on the server's locale. Keys are unique, never equal.
+    const keys = Object.keys(obj).sort((a, b) => (a < b ? -1 : 1));
+    return Object.fromEntries(keys.map((k) => [k, canonical(obj[k])]));
   }
   return value;
 }
