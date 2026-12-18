@@ -226,6 +226,25 @@ describe('database schema', () => {
     expect(await inventoryMismatches(client)).toEqual([]);
   });
 
+  // Blueprint 3.6: every FK keeps the default NO ACTION, so deleting a parent never deletes or nulls transaction data.
+  it('has all 19 foreign keys, none of them cascading', async () => {
+    const { rows } = await client.query<{ conname: string; on_delete: string; on_update: string }>(
+      `SELECT conname, confdeltype AS on_delete, confupdtype AS on_update
+       FROM pg_constraint WHERE contype = 'f' AND connamespace = 'public'::regnamespace`,
+    );
+    expect(rows).toHaveLength(19);
+    expect(rows.filter((r) => r.on_delete !== 'a' || r.on_update !== 'a').map((r) => r.conname)).toEqual([]);
+  });
+
+  it('refuses to delete a parent row that transaction data references', async () => {
+    const { userId, eventId, ticketTypeId } = await ticketType();
+    await reservationItem(userId, eventId, ticketTypeId);
+    await expect(client.query(`DELETE FROM ticket_types WHERE id = $1`, [ticketTypeId])).rejects.toMatchObject({
+      code: '23503',
+      constraint: 'reservation_items_ticket_type_id_ticket_types_id_fk',
+    });
+  });
+
   it('migrate entrypoint applies nothing on a second run and exits 0', async () => {
     const count = async () =>
       Number((await one<{ n: string }>('SELECT count(*) AS n FROM drizzle.__drizzle_migrations')).n);
