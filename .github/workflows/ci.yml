@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  # Stage 1 (APPROVED). Job `quality` (SonarQube + docker build) is added in Phase 13.
+  # Stage 1 (APPROVED).
   fast:
     runs-on: ubuntu-latest
     steps:
@@ -45,3 +45,28 @@ jobs:
         with:
           name: coverage-db
           path: coverage/db
+
+  # Stage 3 (APPROVED): merged coverage -> SonarCloud -> fail on a red Quality Gate.
+  # Docker build joins this job in Phase 13.
+  quality:
+    needs: [fast, integration]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history so SonarCloud can tell new code from old
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage-unit
+          path: coverage/unit
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage-db
+          path: coverage/db
+      - uses: SonarSource/sonarqube-scan-action@v9
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.host.url=https://sonarcloud.io
+            -Dsonar.qualitygate.wait=true
