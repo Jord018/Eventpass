@@ -12,6 +12,7 @@ describe('loadEnv', () => {
     expect(loadEnv(valid)).toEqual({
       ...valid,
       LOG_LEVEL: 'info',
+      PORT: 3000,
       DB_POOL_MAX: 10,
       RESERVATION_TTL_SECONDS: 600,
       MAX_TICKETS_PER_ORDER: 5,

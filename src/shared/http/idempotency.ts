@@ -1,0 +1,101 @@
+import { createHash } from 'node:crypto';
+import { and, eq, sql } from 'drizzle-orm';
+import type { RequestHandler } from 'express';
+import type { Clock } from '../clock/clock.ts';
+import type { Db } from '../db/tx.ts';
+import { ConflictError, ValidationError } from '../errors/app-error.ts';
+import { idempotencyKeys } from '../worker-kit/schema.ts';
+
+const REPLAY_WINDOW_MS = 24 * 60 * 60 * 1000; // OD-17
+const LOCK_MS = 30_000; // a request still IN_PROGRESS after this is treated as crashed
+
+/** Same JSON with keys in a different order must hash the same. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value !== null && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    return Object.fromEntries(Object.keys(obj).sort().map((k) => [k, canonical(obj[k])]));
+  }
+  return value;
+}
+
+export function hashBody(body: unknown): Buffer {
+  return createHash('sha256').update(JSON.stringify(canonical(body ?? null))).digest();
+}
+
+/**
+ * Blueprint 6.4: runs the handler at most once per (user, scope, key) within 24 h.
+ * Responses below 500 are stored and replayed; 5xx releases the key so the client can retry.
+ * Must run after auth (res.locals.userId).
+ */
+export function idempotency({ db, clock }: { db: Db; clock: Clock }): RequestHandler {
+  return async (req, res, next) => {
+    const key = req.header('Idempotency-Key');
+    if (!key || key.length > 255) {
+      throw new ValidationError([{ path: ['Idempotency-Key'], message: 'Header is required, 1 to 255 characters' }]);
+    }
+    const userId = res.locals.userId as string;
+    const scope = `${req.method} ${req.baseUrl}${(req.route as { path?: string } | undefined)?.path ?? req.path}`;
+    const requestHash = hashBody(req.body);
+    const now = clock.now();
+    const lockedUntil = new Date(now.getTime() + LOCK_MS);
+
+    // Claim atomically: a new key, an expired key, or a crashed IN_PROGRESS key with the same body.
+    const t = idempotencyKeys;
+    const [claimed] = await db
+      .insert(t)
+      .values({ userId, scope, key, requestHash, lockedUntil, expiresAt: new Date(now.getTime() + REPLAY_WINDOW_MS) })
+      .onConflictDoUpdate({
+        target: [t.userId, t.scope, t.key],
+        set: {
+          requestHash,
+          status: 'IN_PROGRESS',
+          responseStatus: null,
+          responseBody: null,
+          lockedUntil,
+          expiresAt: new Date(now.getTime() + REPLAY_WINDOW_MS),
+        },
+        setWhere: sql`${t.expiresAt} <= ${now}
+          OR (${t.status} = 'IN_PROGRESS' AND ${t.lockedUntil} <= ${now} AND ${t.requestHash} = ${requestHash})`,
+      })
+      .returning({ id: t.id });
+
+    if (!claimed) {
+      const [row] = await db
+        .select()
+        .from(t)
+        .where(and(eq(t.userId, userId), eq(t.scope, scope), eq(t.key, key)));
+      if (!row) throw new Error('idempotency key vanished between claim and read');
+      if (!row.requestHash.equals(requestHash)) {
+        throw new ConflictError('IDEMPOTENCY_KEY_REUSED', 'Idempotency-Key was already used with a different body');
+      }
+      if (row.status === 'IN_PROGRESS') {
+        throw new ConflictError('IDEMPOTENCY_KEY_IN_PROGRESS', 'A request with this Idempotency-Key is still running');
+      }
+      res.status(row.responseStatus!).json(row.responseBody);
+      return;
+    }
+
+    // lockedUntil fences the row: a crashed request that wakes up late cannot overwrite its successor.
+    const ours = and(eq(t.id, claimed.id), eq(t.status, 'IN_PROGRESS'), eq(t.lockedUntil, lockedUntil));
+    const send = res.json.bind(res);
+    res.json = (body: unknown) => {
+      res.json = send;
+      const status = res.statusCode;
+      const persist =
+        status < 500
+          ? db
+              .update(t)
+              .set({ status: 'COMPLETED', responseStatus: status, responseBody: body, lockedUntil: null })
+              .where(ours)
+          : db.delete(t).where(ours);
+      // shortcut: if storing fails the response still goes out and the key frees itself when the lock expires.
+      persist.then(
+        () => send(body),
+        () => send(body),
+      );
+      return res;
+    };
+    next();
+  };
+}

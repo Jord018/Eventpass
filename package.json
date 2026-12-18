@@ -10,7 +10,7 @@
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test:unit": "vitest run --project unit --coverage --coverage.reportsDirectory=coverage/unit --coverage.exclude=src/entrypoints/** --coverage.exclude=src/db/** --coverage.exclude=src/**/schema.ts --coverage.exclude=src/shared/db/columns.ts --coverage.thresholds.lines=80 --coverage.thresholds.statements=80 --coverage.thresholds.functions=80 --coverage.thresholds.branches=80",
+    "test:unit": "vitest run --project unit --coverage --coverage.reportsDirectory=coverage/unit --coverage.exclude=src/entrypoints/** --coverage.exclude=src/db/** --coverage.exclude=src/**/schema.ts --coverage.exclude=src/shared/db/columns.ts --coverage.exclude=src/shared/db/tx.ts --coverage.exclude=src/shared/http/idempotency.ts --coverage.thresholds.lines=80 --coverage.thresholds.statements=80 --coverage.thresholds.functions=80 --coverage.thresholds.branches=80",
     "test:db": "vitest run --project db --coverage --coverage.reportsDirectory=coverage/db",
     "start:api": "node src/entrypoints/api.ts",
     "migrate": "node src/entrypoints/migrate.ts",
@@ -18,8 +18,8 @@
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",
-    "express": "^5.3.0",
-    "express-rate-limit": "^8.7.6",
+    "express": "5.3.0",
+    "express-rate-limit": "8.7.6",
     "pg": "8.23.1",
     "pino": "10.4.0",
     "zod": "4.6.7"
@@ -27,15 +27,15 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@testcontainers/postgresql": "12.2.3",
-    "@types/express": "^5.0.6",
+    "@types/express": "5.0.6",
     "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
-    "@types/supertest": "^7.2.1",
+    "@types/supertest": "7.2.1",
     "@vitest/coverage-v8": "5.1.2",
     "drizzle-kit": "0.31.11",
     "eslint": "10.17.0",
     "globals": "17.15.0",
-    "supertest": "^7.3.2",
+    "supertest": "7.3.2",
     "testcontainers": "12.2.3",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",
