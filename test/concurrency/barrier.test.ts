@@ -21,6 +21,8 @@ describe('lock-wait barrier', () => {
   it('second writer blocks on the row lock until the first commits', async () => {
     const [a, b, observer] = clients as [pg.Client, pg.Client, pg.Client];
     const order: string[] = [];
+    // Read the pid before B blocks: a pg client runs one query at a time, so asking later would queue behind the UPDATE.
+    const bPid = await backendPid(b);
 
     await a.query('BEGIN');
     await a.query('SELECT n FROM barrier_probe WHERE id = 1 FOR UPDATE');
@@ -30,7 +32,7 @@ describe('lock-wait barrier', () => {
       .query('UPDATE barrier_probe SET n = n + 1 WHERE id = 1')
       .then(() => order.push('b updated'));
 
-    await waitUntilBlocked(observer, await backendPid(b));
+    await waitUntilBlocked(observer, bPid);
     order.push('b blocked');
 
     await a.query('UPDATE barrier_probe SET n = n + 10 WHERE id = 1');
