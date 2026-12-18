@@ -29,6 +29,22 @@ describe('module boundary lint rule', () => {
     expect(await boundaryErrors(file, target)).toEqual([]);
   });
 
+  it.each([
+    ['src/modules/reservation/application/create.ts', '../../ticket/persistence/schema.ts'],
+    ['src/modules/order/persistence/schema.ts', '../../reservation/index.ts'],
+    ['src/shared/worker-kit/schema.ts', '../../modules/auth/index.ts'],
+  ])('%s may not import %s (schema whitelist covers schema files only)', async (file, target) => {
+    expect(await boundaryErrors(file, target)).toHaveLength(1);
+  });
+
+  it.each([
+    ['src/modules/order/persistence/schema.ts', '../../reservation/persistence/schema.ts'],
+    ['src/shared/worker-kit/schema.ts', '../../modules/auth/persistence/schema.ts'],
+    ['src/db/schema.ts', '../modules/ticket/persistence/schema.ts'],
+  ])('schema file %s may import %s for cross-module FKs', async (file, target) => {
+    expect(await boundaryErrors(file, target)).toEqual([]);
+  });
+
   it('forbids shared infrastructure from importing any module', async () => {
     expect(await boundaryErrors('src/shared/db/tx.ts', '../../modules/ticket/index.ts')).toEqual([
       expect.stringContaining('Shared infrastructure must not import feature modules.'),
