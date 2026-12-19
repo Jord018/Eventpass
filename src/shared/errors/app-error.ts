@@ -41,7 +41,8 @@ export type ConflictCode =
   | 'INSUFFICIENT_INVENTORY'
   | 'RESERVATION_EXPIRED'
   | 'ALREADY_CHECKED_IN'
-  | 'IDEMPOTENCY_KEY_REUSED';
+  | 'IDEMPOTENCY_KEY_REUSED'
+  | 'IDEMPOTENCY_KEY_IN_PROGRESS';
 
 export class ConflictError extends AppError {
   constructor(code: ConflictCode, message: string, details?: unknown) {
