@@ -19,7 +19,7 @@ export function buildTestApp(options: {
   const logger = options.logger ?? createLogger('silent');
   const db = createDb(options.databaseUrl ?? UNREACHABLE_DATABASE_URL, 10, logger);
   const app = createApp({ db, clock, logger, routers: options.routers ?? [] });
-  return { app, db, clock, close: () => db.$client.end() };
+  return { app, db, clock, logger, close: () => db.$client.end() };
 }
 
 /** Logger whose lines can be inspected, to prove what reaches the logs. */

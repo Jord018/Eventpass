@@ -1,10 +1,10 @@
 import { Router, type RequestHandler } from 'express';
 import type pg from 'pg';
 import request from 'supertest';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { vi, afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ConflictError } from '../../src/shared/errors/app-error.ts';
-import { idempotency } from '../../src/shared/http/idempotency.ts';
-import { buildTestApp } from '../support/app.ts';
+import { idempotency, purgeExpiredIdempotencyKeys } from '../../src/shared/http/idempotency.ts';
+import { buildTestApp, capturingLogger } from '../support/app.ts';
 import { FixedClock } from '../support/clock.ts';
 import { closeClients, databaseUrl, openClients, resetDatabase } from '../support/db.ts';
 
@@ -31,7 +31,7 @@ describe('idempotency-key middleware', () => {
   let alice: string;
   let bob: string;
   let calls: number;
-  let behaviour: 'ok' | 'conflict' | 'crash-once' | 'gate';
+  let behaviour: 'ok' | 'conflict' | 'crash-once' | 'gate' | 'no-content';
   let entered: ReturnType<typeof deferred>;
   let release: ReturnType<typeof deferred>;
   let built: ReturnType<typeof buildTestApp>;
@@ -59,7 +59,7 @@ describe('idempotency-key middleware', () => {
 
     const router = Router();
     built = buildTestApp({ databaseUrl: databaseUrl(), clock, routers: [router] });
-    router.post('/orders', asUser, idempotency({ db: built.db, clock }), async (req, res) => {
+    const handler: RequestHandler = async (req, res) => {
       calls++;
       if (behaviour === 'conflict') throw new ConflictError('INSUFFICIENT_INVENTORY', 'Sold out');
       if (behaviour === 'crash-once' && calls === 1) throw new Error('database blew up');
@@ -67,8 +67,15 @@ describe('idempotency-key middleware', () => {
         entered.resolve();
         await release.promise;
       }
+      if (behaviour === 'no-content') {
+        res.status(204).end();
+        return;
+      }
       res.status(201).json({ call: calls, received: req.body });
-    });
+    };
+    const guard = (heartbeatMs: number) => idempotency({ db: built.db, clock, logger: built.logger, heartbeatMs });
+    router.post('/orders', asUser, guard(60_000), handler);
+    router.post('/slow-orders', asUser, guard(20), handler); // heartbeat fast enough to observe
   });
 
   afterEach(async () => {
@@ -154,6 +161,73 @@ describe('idempotency-key middleware', () => {
 
     release.resolve();
     await crashed;
+  });
+
+  it('keeps the lock alive while a slow handler is still running, so a retry gets 409 instead of a duplicate run', async () => {
+    behaviour = 'gate';
+    const slow = request(built.app)
+      .post('/slow-orders')
+      .set('x-test-user', alice)
+      .set('Idempotency-Key', 'key-1')
+      .send({ qty: 2 })
+      .then((res) => res);
+    await entered.promise;
+
+    clock.advance(HOUR); // the original lock is long expired, but the owner is alive and extends it
+    await vi.waitFor(async () => {
+      const [row] = (await client.query<{ locked_until: Date }>(`SELECT locked_until FROM idempotency_keys`)).rows;
+      expect(row!.locked_until.getTime()).toBe(clock.now().getTime() + 30_000);
+    });
+    const retry = await request(built.app)
+      .post('/slow-orders')
+      .set('x-test-user', alice)
+      .set('Idempotency-Key', 'key-1')
+      .send({ qty: 2 });
+    expect(retry.status).toBe(409);
+    expect(calls).toBe(1);
+
+    release.resolve();
+    expect((await slow).status).toBe(201);
+    expect(await keyRow(alice, 'key-1')).toEqual([{ status: 'COMPLETED', response_status: 201 }]);
+  });
+
+  it('stores and replays a response that did not go through res.json', async () => {
+    behaviour = 'no-content';
+    const first = await post(alice, 'key-1', { qty: 2 });
+    const second = await post(alice, 'key-1', { qty: 2 });
+
+    expect(first.status).toBe(204);
+    expect(second.status).toBe(204);
+    expect(calls).toBe(1);
+    expect(await keyRow(alice, 'key-1')).toEqual([{ status: 'COMPLETED', response_status: 204 }]);
+  });
+
+  it('logs a failed response store instead of swallowing it, and still answers the client', async () => {
+    const { logger, lines } = capturingLogger();
+    const router = Router();
+    const own = buildTestApp({ databaseUrl: databaseUrl(), clock, logger, routers: [router] });
+    router.post('/orders', asUser, idempotency({ db: own.db, clock, logger }), async (_req, res) => {
+      await client.query(`ALTER TABLE idempotency_keys RENAME TO idempotency_keys_away`); // storing now fails
+      res.status(201).json({ ok: true });
+    });
+    try {
+      const res = await request(own.app).post('/orders').set('x-test-user', alice).set('Idempotency-Key', 'key-1').send({});
+      expect(res.status).toBe(201);
+      expect(lines.filter((l) => l.includes('storing the idempotent response failed'))).toHaveLength(2);
+    } finally {
+      await client.query(`ALTER TABLE idempotency_keys_away RENAME TO idempotency_keys`);
+      await own.close();
+    }
+  });
+
+  it('purges rows past their replay window and keeps live ones', async () => {
+    await post(alice, 'old', { qty: 1 });
+    clock.advance(24 * HOUR + 1000);
+    await post(alice, 'fresh', { qty: 1 });
+
+    expect(await purgeExpiredIdempotencyKeys({ db: built.db, clock })).toBe(1);
+    expect(await keyRow(alice, 'old')).toEqual([]);
+    expect(await keyRow(alice, 'fresh')).toHaveLength(1);
   });
 
   it('stores a 4xx business outcome and replays it', async () => {
