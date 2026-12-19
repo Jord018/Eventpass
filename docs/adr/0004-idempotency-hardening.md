@@ -1,7 +1,7 @@
 # ADR 0004: Idempotency middleware hardening and unit-coverage exclusions
 
 Date: 2026-12-19
-Status: Proposed (needs owner approval)
+Status: Accepted. Approved by the owner on 2026-12-19
 
 ## Context
 
@@ -29,3 +29,13 @@ Review of PR #2 (Phase 3) found four limits in `src/shared/http/idempotency.ts` 
 `src/shared/db/tx.ts` and `src/shared/http/idempotency.ts` are excluded from unit coverage because only a real
 PostgreSQL can exercise them. `test/integration/transaction.test.ts` and `test/api/idempotency.test.ts`
 (`pnpm test:db`) cover them.
+
+## Owner decisions, 2026-12-19
+
+- This ADR is approved. The hourly purge of expired idempotency keys is a deliberate exception to blueprint 3.5
+  and K-15 ("rows are not deleted"): without it the table grows with every distinct key. The purge moves to the
+  worker in Phase 4.
+- OD-24 (error response shape) is closed: keep `{ error: { code, message, details?, requestId } }` (blueprint 4.4).
+- `IDEMPOTENCY_KEY_IN_PROGRESS` (409) is part of `ConflictCode`; blueprint 3.5 already requires a 409 for a key still in progress.
+- Open items from the PR #2 review move to Phase 4: graceful shutdown, `SELECT 1` at API startup, a JSON body
+  size limit with `entity.too.large` mapped to 413, and the purge move.
