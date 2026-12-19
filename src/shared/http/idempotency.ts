@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
-import type { RequestHandler } from 'express';
+import { and, eq, inArray, lte, sql } from 'drizzle-orm';
+import type { RequestHandler, Response } from 'express';
+import type { Logger } from 'pino';
 import type { Clock } from '../clock/clock.ts';
 import type { Db } from '../db/tx.ts';
 import { ConflictError, ValidationError } from '../errors/app-error.ts';
@@ -30,7 +31,17 @@ export function hashBody(body: unknown): Buffer {
  * Responses below 500 are stored and replayed; 5xx releases the key so the client can retry.
  * Must run after auth (res.locals.userId).
  */
-export function idempotency({ db, clock }: { db: Db; clock: Clock }): RequestHandler {
+export function idempotency({
+  db,
+  clock,
+  logger,
+  heartbeatMs = LOCK_MS / 3,
+}: {
+  db: Db;
+  clock: Clock;
+  logger: Logger;
+  heartbeatMs?: number;
+}): RequestHandler {
   return async (req, res, next) => {
     const key = req.header('Idempotency-Key');
     if (!key || key.length > 255) {
@@ -74,30 +85,90 @@ export function idempotency({ db, clock }: { db: Db; clock: Clock }): RequestHan
       if (row.status === 'IN_PROGRESS') {
         throw new ConflictError('IDEMPOTENCY_KEY_IN_PROGRESS', 'A request with this Idempotency-Key is still running');
       }
-      res.status(row.responseStatus!).json(row.responseBody);
+      // A stored null body means the original response was not JSON (204, redirect, plain text).
+      if (row.responseBody === null) res.status(row.responseStatus!).end();
+      else res.status(row.responseStatus!).json(row.responseBody);
       return;
     }
 
-    // lockedUntil fences the row: a crashed request that wakes up late cannot overwrite its successor.
-    const ours = and(eq(t.id, claimed.id), eq(t.status, 'IN_PROGRESS'), eq(t.lockedUntil, lockedUntil));
-    const send = res.json.bind(res);
+    // The row is fenced by (id, IN_PROGRESS, lockedUntil): a request that lost its claim can never overwrite its successor.
+    let lock = lockedUntil;
+    const owns = (at: Date) => and(eq(t.id, claimed.id), eq(t.status, 'IN_PROGRESS'), eq(t.lockedUntil, at));
+
+    // Heartbeat: while this process is alive and the handler is running, keep extending the lock. Another request can
+    // only take the key over when the owner has really died (no heartbeat), never because a handler is merely slow.
+    let inflight: Promise<void> = Promise.resolve();
+    const heartbeat = setInterval(() => {
+      inflight = inflight
+        .then(async () => {
+          const next = new Date(clock.now().getTime() + LOCK_MS);
+          const [row] = await db.update(t).set({ lockedUntil: next }).where(owns(lock)).returning({ id: t.id });
+          if (row) lock = next;
+          else clearInterval(heartbeat); // claim lost, stop extending
+        })
+        .catch((error: unknown) => logger.warn({ err: error }, 'idempotency heartbeat failed'));
+    }, heartbeatMs);
+    heartbeat.unref();
+
+    // Capture a JSON body; every other way of ending the response (send, end, redirect, 204) is caught in end().
+    let jsonBody: unknown;
+    let hasJsonBody = false;
+    const json = res.json.bind(res);
     res.json = (body: unknown) => {
-      res.json = send;
-      const status = res.statusCode;
-      const persist =
-        status < 500
-          ? db
-              .update(t)
-              .set({ status: 'COMPLETED', responseStatus: status, responseBody: body, lockedUntil: null })
-              .where(ours)
-          : db.delete(t).where(ours);
-      // shortcut: if storing fails the response still goes out and the key frees itself when the lock expires.
-      persist.then(
-        () => send(body),
-        () => send(body),
-      );
-      return res;
+      jsonBody = body;
+      hasJsonBody = true;
+      return json(body);
     };
+
+    // 4xx and 2xx are stored for replay, 5xx releases the key. Retried once; on failure it is logged, not swallowed.
+    const settle = async () => {
+      const status = res.statusCode;
+      const run = async () => {
+        const at = owns(lock);
+        const rows =
+          status < 500
+            ? db
+                .update(t)
+                .set({ status: 'COMPLETED', responseStatus: status, responseBody: hasJsonBody ? jsonBody : null, lockedUntil: null })
+                .where(at)
+                .returning({ id: t.id })
+            : db.delete(t).where(at).returning({ id: t.id });
+        return (await rows).length;
+      };
+      await inflight;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          if ((await run()) === 0) logger.warn({ keyId: claimed.id }, 'idempotency claim was lost before the response was stored');
+          return;
+        } catch (error) {
+          logger.error({ err: error, keyId: claimed.id, attempt }, 'storing the idempotent response failed');
+        }
+      }
+    };
+
+    // Some failure here leaves the key IN_PROGRESS until the lock expires; the response still goes out because the
+    // handler's work is already done and a 5xx would only invite a duplicate retry.
+    const end = res.end.bind(res) as (...args: unknown[]) => Response;
+    let ended = false;
+    res.end = ((...args: unknown[]) => {
+      if (ended) return end(...args);
+      ended = true;
+      clearInterval(heartbeat);
+      void settle().finally(() => end(...args));
+      return res;
+    }) as typeof res.end;
+
     next();
   };
+}
+
+/** Deletes idempotency rows past their replay window. Call periodically (API entrypoint now, worker later). */
+export async function purgeExpiredIdempotencyKeys(
+  { db, clock }: { db: Db; clock: Clock },
+  batchSize = 1000,
+): Promise<number> {
+  const t = idempotencyKeys;
+  const expired = db.select({ id: t.id }).from(t).where(lte(t.expiresAt, clock.now())).limit(batchSize);
+  const deleted = await db.delete(t).where(inArray(t.id, expired)).returning({ id: t.id });
+  return deleted.length;
 }
