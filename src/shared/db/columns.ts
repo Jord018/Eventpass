@@ -14,11 +14,9 @@ export const createdAt = () => tstz('created_at').notNull().defaultNow();
 /** Default for the insert only; later writes set it from the application Clock (blueprint 3.1). */
 export const updatedAt = () => tstz('updated_at').notNull().defaultNow();
 
-/** Lease columns shared by the worker tables (blueprint 3.5, 3.8). */
-export const leaseColumns = () => ({
+/** Retry bookkeeping shared by the worker tables. No lease: a worker holds a row lock for one transaction (K-16). */
+export const retryColumns = () => ({
   attempts: integer('attempts').notNull().default(0),
   nextRetryAt: tstz('next_retry_at').notNull().defaultNow(),
-  lockedUntil: tstz('locked_until'),
-  leaseToken: uuid('lease_token'),
   lastError: text('last_error'),
 });

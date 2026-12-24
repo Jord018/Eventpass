@@ -46,7 +46,6 @@ const CONSTRAINTS = [
   'refunds_status_ck',
   'refunds_reason_ck',
   'outbox_events_status_ck',
-  'outbox_events_lease_ck',
   'idempotency_keys_status_ck',
 ];
 
@@ -59,11 +58,8 @@ const INDEXES = [
   'reservations_pending_expiry_idx',
   'orders_user_created_idx',
   'outbox_events_ready_idx',
-  'outbox_events_lease_idx',
   'webhook_events_ready_idx',
-  'webhook_events_lease_idx',
   'refunds_ready_idx',
-  'refunds_lease_idx',
 ];
 
 const TABLES = [
@@ -227,12 +223,12 @@ describe('database schema', () => {
   });
 
   // Blueprint 3.6: every FK keeps the default NO ACTION, so deleting a parent never deletes or nulls transaction data.
-  it('has all 19 foreign keys, none of them cascading', async () => {
+  it('has all 18 foreign keys, none of them cascading', async () => {
     const { rows } = await client.query<{ conname: string; on_delete: string; on_update: string }>(
       `SELECT conname, confdeltype AS on_delete, confupdtype AS on_update
        FROM pg_constraint WHERE contype = 'f' AND connamespace = 'public'::regnamespace`,
     );
-    expect(rows).toHaveLength(19);
+    expect(rows).toHaveLength(18);
     expect(rows.filter((r) => r.on_delete !== 'a' || r.on_update !== 'a').map((r) => r.conname)).toEqual([]);
   });
 

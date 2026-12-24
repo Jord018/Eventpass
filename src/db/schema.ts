@@ -6,4 +6,4 @@ export * from '../modules/reservation/persistence/schema.ts';
 export * from '../modules/order/persistence/schema.ts';
 export * from '../modules/payment/persistence/schema.ts';
 export * from '../modules/checkin/persistence/schema.ts';
-export * from '../shared/worker-kit/schema.ts';
+export * from '../shared/worker/schema.ts';

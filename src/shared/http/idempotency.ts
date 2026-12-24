@@ -5,7 +5,7 @@ import type { Logger } from 'pino';
 import type { Clock } from '../clock/clock.ts';
 import type { Db } from '../db/tx.ts';
 import { ConflictError, ValidationError } from '../errors/app-error.ts';
-import { idempotencyKeys } from '../worker-kit/schema.ts';
+import { idempotencyKeys } from '../worker/schema.ts';
 
 const REPLAY_WINDOW_MS = 24 * 60 * 60 * 1000; // OD-17
 const LOCK_MS = 30_000; // a request still IN_PROGRESS after this is treated as crashed

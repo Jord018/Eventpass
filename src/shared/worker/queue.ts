@@ -1,0 +1,65 @@
+import { sql } from 'drizzle-orm';
+import type { Tx } from '../db/tx.ts';
+
+/**
+ * K-16: a worker claims rows with FOR UPDATE SKIP LOCKED and finishes them in the same transaction.
+ * There is no lease. If the worker dies the transaction rolls back, PostgreSQL drops the row locks,
+ * and the next worker claims the same rows (attempts included: a crash does not count as an attempt).
+ * Table and column names come from constants in the owning module, never from input.
+ */
+export interface WorkTable {
+  name: string;
+  statusColumn: string;
+  /** Statuses a worker may pick up (PENDING and RETRYING, plus UNKNOWN for refunds). */
+  readyStatuses: readonly string[];
+  doneStatus: string;
+  /** Column stamped when the row completes (published_at, processed_at, succeeded_at). */
+  doneAtColumn?: string;
+}
+
+export type Claimed = { id: string; attempts: number };
+
+const ident = sql.identifier;
+
+/** Locks up to `limit` due rows, oldest first, skipping rows another worker holds, and counts the attempt. */
+export async function claim(tx: Tx, table: WorkTable, { now, limit }: { now: Date; limit: number }): Promise<Claimed[]> {
+  const statuses = sql.join(
+    table.readyStatuses.map((s) => sql`${s}`),
+    sql`, `,
+  );
+  const { rows } = await tx.execute<Claimed>(sql`
+    WITH due AS (
+      SELECT id FROM ${ident(table.name)}
+      WHERE ${ident(table.statusColumn)} IN (${statuses}) AND next_retry_at <= ${now}
+      ORDER BY next_retry_at, id
+      LIMIT ${limit}
+      FOR UPDATE SKIP LOCKED
+    )
+    UPDATE ${ident(table.name)} AS t SET attempts = t.attempts + 1
+    FROM due WHERE t.id = due.id
+    RETURNING t.id, t.attempts`);
+  return rows;
+}
+
+export async function complete(tx: Tx, table: WorkTable, id: string, now: Date): Promise<void> {
+  const doneAt = table.doneAtColumn ? sql`, ${ident(table.doneAtColumn)} = ${now}` : sql``;
+  await tx.execute(
+    sql`UPDATE ${ident(table.name)} SET ${ident(table.statusColumn)} = ${table.doneStatus}${doneAt} WHERE id = ${id}`,
+  );
+}
+
+/** Fixed retry delay, no backoff and no jitter. The attempt that reaches `maxAttempts` is final. */
+export async function fail(
+  tx: Tx,
+  table: WorkTable,
+  f: { id: string; attempts: number; maxAttempts: number; now: Date; retryDelayMs: number; error: string },
+): Promise<void> {
+  const final = f.attempts >= f.maxAttempts;
+  const nextRetryAt = new Date(f.now.getTime() + f.retryDelayMs);
+  await tx.execute(sql`
+    UPDATE ${ident(table.name)}
+    SET ${ident(table.statusColumn)} = ${final ? 'FAILED' : 'RETRYING'},
+        next_retry_at = ${final ? sql`next_retry_at` : nextRetryAt},
+        last_error = ${f.error}
+    WHERE id = ${f.id}`);
+}

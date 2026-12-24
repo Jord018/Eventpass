@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bytea, createdAt, id, leaseColumns, tstz } from '../db/columns.ts';
+import { bytea, createdAt, id, retryColumns, tstz } from '../db/columns.ts';
 import { check, index, integer, jsonb, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
 import { users } from '../../modules/auth/persistence/schema.ts';
 
@@ -14,22 +14,16 @@ export const outboxEvents = pgTable(
     eventType: text('event_type').notNull(),
     payload: jsonb('payload').notNull(),
     status: text('status').notNull().default('PENDING'),
-    ...leaseColumns(),
+    ...retryColumns(),
     maxAttempts: integer('max_attempts').notNull(),
-    lockedBy: text('locked_by'),
     createdAt: createdAt(),
     publishedAt: tstz('published_at'),
   },
   (t) => [
     index('outbox_events_ready_idx').on(t.nextRetryAt, t.id).where(sql`${t.status} IN ('PENDING', 'RETRYING')`),
-    index('outbox_events_lease_idx').on(t.lockedUntil, t.id).where(sql`${t.status} = 'PROCESSING'`),
-    check('outbox_events_status_ck', sql`${t.status} IN ('PENDING', 'PROCESSING', 'RETRYING', 'PUBLISHED', 'DEAD')`),
+    check('outbox_events_status_ck', sql`${t.status} IN ('PENDING', 'RETRYING', 'PUBLISHED', 'FAILED')`),
     check('outbox_events_attempts_ck', sql`${t.attempts} >= 0`),
     check('outbox_events_max_attempts_ck', sql`${t.maxAttempts} > 0`),
-    check(
-      'outbox_events_lease_ck',
-      sql`(${t.status} = 'PROCESSING') = (${t.leaseToken} IS NOT NULL AND ${t.lockedUntil} IS NOT NULL)`,
-    ),
   ],
 );
 

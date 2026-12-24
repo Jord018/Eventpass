@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
-// Phase 1 variables only. JWT, worker and payment settings join in the phase that uses them.
+// JWT and payment settings join in the phase that uses them. Worker defaults are K-16 (PROPOSED).
+const positiveInt = (fallback: number) => z.coerce.number().int().positive().default(fallback);
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
@@ -10,6 +12,10 @@ const envSchema = z.object({
   RESERVATION_TTL_SECONDS: z.coerce.number().int().positive().default(600),
   MAX_TICKETS_PER_ORDER: z.coerce.number().int().positive().default(5),
   CURRENCY: z.string().regex(/^[A-Z]{3}$/, 'must be an ISO 4217 code such as THB'),
+  WORKER_POLL_INTERVAL_MS: positiveInt(1000),
+  WORKER_BATCH_SIZE: positiveInt(20),
+  WORKER_MAX_ATTEMPTS: positiveInt(10),
+  WORKER_RETRY_DELAY_SECONDS: positiveInt(30),
 });
 
 export type Env = z.infer<typeof envSchema>;

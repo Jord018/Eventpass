@@ -52,8 +52,10 @@ Every decision is APPROVED, PROPOSED, OPEN DECISION or PENDING (design doc legen
   transaction; inventory never negative; lock multiple ticket types in a stable order.
 - No external API call (payment provider, email) inside a DB transaction.
 - State transitions are conditional updates; RELEASED/CONSUMED allocations are terminal.
-- Worker: `FOR UPDATE SKIP LOCKED`, leases + lease token against stale workers, backoff + jitter,
-  DEAD after max attempts, at-least-once, so handlers must be idempotent.
+- Worker (K-16): `FOR UPDATE SKIP LOCKED`, claim and finish in one transaction (no lease, no lease
+  token, no jitter), fixed retry delay, FAILED after max attempts, at-least-once, so handlers must
+  be idempotent. Exception to the no-external-call rule above: the refund loop calls the provider
+  inside its claim transaction (accepted in K-16 because FakePaymentProvider is fast).
 - Schema change: edit Drizzle schema, `pnpm db:generate`, review SQL, commit `drizzle/`. CI fails on
   drift. No cascading FKs. Transaction data is never hard-deleted. Migrations forward-only after
   first release (Expand-and-Contract).

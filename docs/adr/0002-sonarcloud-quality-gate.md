@@ -46,5 +46,5 @@ Decision: `pnpm test:unit` fails below 80% lines, statements, functions or branc
 (`--coverage.thresholds.*`), on every commit regardless of size. Duplication under 20 new lines
 stays unchecked (accepted; a custom gate needs organization admin access).
 The 90% critical-logic thresholds are added per folder (reservation, ticket, payment, checkin,
-worker-kit) in the phase that creates each module, because empty folders have no coverage to
+worker; named worker-kit before K-16) in the phase that creates each module, because empty folders have no coverage to
 measure.
