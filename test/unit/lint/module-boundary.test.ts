@@ -32,14 +32,14 @@ describe('module boundary lint rule', () => {
   it.each([
     ['src/modules/reservation/application/create.ts', '../../ticket/persistence/schema.ts'],
     ['src/modules/order/persistence/schema.ts', '../../reservation/index.ts'],
-    ['src/shared/worker-kit/schema.ts', '../../modules/auth/index.ts'],
+    ['src/shared/worker/schema.ts', '../../modules/auth/index.ts'],
   ])('%s may not import %s (schema whitelist covers schema files only)', async (file, target) => {
     expect(await boundaryErrors(file, target)).toHaveLength(1);
   });
 
   it.each([
     ['src/modules/order/persistence/schema.ts', '../../reservation/persistence/schema.ts'],
-    ['src/shared/worker-kit/schema.ts', '../../modules/auth/persistence/schema.ts'],
+    ['src/shared/worker/schema.ts', '../../modules/auth/persistence/schema.ts'],
     ['src/db/schema.ts', '../modules/ticket/persistence/schema.ts'],
   ])('schema file %s may import %s for cross-module FKs', async (file, target) => {
     expect(await boundaryErrors(file, target)).toEqual([]);

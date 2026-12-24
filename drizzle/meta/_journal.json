@@ -8,6 +8,20 @@
       "when": 1797571331709,
       "tag": "0000_initial",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797728982544,
+      "tag": "0001_jazzy_captain_cross",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797730058916,
+      "tag": "0002_hesitant_agent_zero",
+      "breakpoints": true
     }
   ]
 }

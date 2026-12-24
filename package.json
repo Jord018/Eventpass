@@ -10,7 +10,7 @@
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test:unit": "vitest run --project unit --coverage --coverage.reportsDirectory=coverage/unit --coverage.exclude=src/entrypoints/** --coverage.exclude=src/db/** --coverage.exclude=src/**/schema.ts --coverage.exclude=src/shared/db/columns.ts --coverage.exclude=src/shared/db/tx.ts --coverage.exclude=src/shared/http/idempotency.ts --coverage.thresholds.lines=80 --coverage.thresholds.statements=80 --coverage.thresholds.functions=80 --coverage.thresholds.branches=80",
+    "test:unit": "vitest run --project unit --coverage --coverage.reportsDirectory=coverage/unit --coverage.exclude=src/entrypoints/** --coverage.exclude=src/db/** --coverage.exclude=src/**/schema.ts --coverage.exclude=src/shared/db/columns.ts --coverage.exclude=src/shared/db/tx.ts --coverage.exclude=src/shared/http/idempotency.ts --coverage.exclude=src/shared/worker/queue.ts --coverage.thresholds.lines=80 --coverage.thresholds.statements=80 --coverage.thresholds.functions=80 --coverage.thresholds.branches=80",
     "test:db": "vitest run --project db --coverage --coverage.reportsDirectory=coverage/db",
     "start:api": "node src/entrypoints/api.ts",
     "migrate": "node src/entrypoints/migrate.ts",

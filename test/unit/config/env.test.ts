@@ -16,6 +16,10 @@ describe('loadEnv', () => {
       DB_POOL_MAX: 10,
       RESERVATION_TTL_SECONDS: 600,
       MAX_TICKETS_PER_ORDER: 5,
+      WORKER_POLL_INTERVAL_MS: 1000,
+      WORKER_BATCH_SIZE: 20,
+      WORKER_MAX_ATTEMPTS: 10,
+      WORKER_RETRY_DELAY_SECONDS: 30,
     });
   });
 
@@ -38,6 +42,10 @@ describe('loadEnv', () => {
     ['RESERVATION_TTL_SECONDS', '-1'],
     ['MAX_TICKETS_PER_ORDER', '1.5'],
     ['LOG_LEVEL', 'verbose'],
+    ['WORKER_POLL_INTERVAL_MS', '0'],
+    ['WORKER_BATCH_SIZE', '0'],
+    ['WORKER_MAX_ATTEMPTS', '2.5'],
+    ['WORKER_RETRY_DELAY_SECONDS', '0'],
   ])('rejects malformed %s', (name, value) => {
     expect(() => loadEnv({ ...valid, [name]: value })).toThrow(name);
   });

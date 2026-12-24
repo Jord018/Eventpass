@@ -14,7 +14,7 @@ migrate entrypoint, and tests that prove the approved constraints exist and work
 | --- | --- |
 | drizzle-kit | 0.31.11 (dev dependency), with drizzle-orm 0.45.4. Its esbuild postinstall is allowed in `pnpm-workspace.yaml` |
 | RDB-02 | Drizzle Kit generated every constraint correctly: expression unique index `lower(email)`, partial indexes, both composite FKs and all CHECKs. `drizzle/0000_initial.sql` needs no hand-edited SQL |
-| OD-18 (approved) | `outbox_events` and `idempotency_keys` live in `src/shared/worker-kit/schema.ts`. Its FK to `users` means a shared schema file imports `modules/auth/persistence/schema.ts` |
+| OD-18 (approved) | `outbox_events` and `idempotency_keys` live in `src/shared/worker/schema.ts` (folder was `worker-kit` until K-16, 19 Dec). Its FK to `users` means a shared schema file imports `modules/auth/persistence/schema.ts` |
 | OD-25 (approved) | No trigger guarding RELEASED or CONSUMED allocations; conditional updates and tests instead |
 | Lint | Files named `schema.ts` may import other modules only at `persistence/schema.ts` (blueprint 3.10). Every other file keeps the index.ts-only rule, and shared non-schema files still cannot import modules |
 | bytea | Drizzle 0.45 has no bytea column, so `src/shared/db/columns.ts` defines one with `customType`; values are Buffers |
