@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
-import type { Tx } from '../db/tx.ts';
+import type { Clock } from '../clock/clock.ts';
+import { withTransaction, type Db, type Tx } from '../db/tx.ts';
 
 /**
  * K-16: a worker claims rows with FOR UPDATE SKIP LOCKED and finishes them in the same transaction.
@@ -62,4 +63,33 @@ export async function fail(
         next_retry_at = ${final ? sql`next_retry_at` : nextRetryAt},
         last_error = ${f.error}
     WHERE id = ${f.id}`);
+}
+
+export type Handler = (tx: Tx, row: Claimed) => Promise<void>;
+
+/**
+ * One batch in one transaction: claim, then run the handler for each row inside a savepoint.
+ * A handler that throws loses only its own writes; the row is recorded as failed and the rest of the
+ * batch carries on. If the process dies the whole transaction rolls back and the rows are claimed again.
+ * Returns how many rows were claimed.
+ */
+export function processBatch(
+  db: Db,
+  table: WorkTable,
+  handler: Handler,
+  { clock, batchSize, maxAttempts, retryDelayMs }: { clock: Clock; batchSize: number; maxAttempts: number; retryDelayMs: number },
+): Promise<number> {
+  return withTransaction(db, async (tx) => {
+    const rows = await claim(tx, table, { now: clock.now(), limit: batchSize });
+    for (const row of rows) {
+      try {
+        await tx.transaction((sp) => handler(sp, row));
+        await complete(tx, table, row.id, clock.now());
+      } catch (err) {
+        const error = err instanceof Error ? err.message : String(err);
+        await fail(tx, table, { id: row.id, attempts: row.attempts, maxAttempts, now: clock.now(), retryDelayMs, error });
+      }
+    }
+    return rows.length;
+  });
 }

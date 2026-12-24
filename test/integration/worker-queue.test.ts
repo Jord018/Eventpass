@@ -1,8 +1,8 @@
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withTransaction } from '../../src/shared/db/tx.ts';
-import { claim, complete, fail, type WorkTable } from '../../src/shared/worker/queue.ts';
+import { claim, complete, fail, processBatch, type WorkTable } from '../../src/shared/worker/queue.ts';
 import { outboxEvents } from '../../src/shared/worker/schema.ts';
 import { FixedClock } from '../support/clock.ts';
 import { databaseUrl } from '../support/db.ts';
@@ -174,5 +174,98 @@ describe('worker queue (outbox_events)', () => {
       clock.advance(10 * retryDelayMs);
       expect(await withTransaction(db, (tx) => claim(tx, outbox, { now: now(), limit: 10 }))).toEqual([]);
     });
+  });
+});
+
+describe('processBatch (outbox_events)', () => {
+  const db = drizzle(databaseUrl());
+  let clock: FixedClock;
+  const config = () => ({ clock, batchSize: 20, maxAttempts: 3, retryDelayMs: 30_000 });
+
+  const seed = async (count: number, extra: Partial<typeof outboxEvents.$inferInsert> = {}) =>
+    (
+      await db
+        .insert(outboxEvents)
+        .values(
+          Array.from({ length: count }, () => ({
+            aggregateType: 'order',
+            aggregateId: '00000000-0000-7000-8000-000000000001',
+            eventType: 'order.paid',
+            payload: { v: 0 },
+            maxAttempts: 10,
+            nextRetryAt: clock.now(),
+            ...extra,
+          })),
+        )
+        .returning({ id: outboxEvents.id })
+    ).map((r) => r.id);
+
+  const row = async (id: string) => (await db.select().from(outboxEvents).where(eq(outboxEvents.id, id)))[0]!;
+
+  beforeEach(async () => {
+    clock = new FixedClock();
+    await db.$client.query('TRUNCATE outbox_events');
+  });
+
+  afterAll(async () => {
+    await db.$client.end();
+  });
+
+  it('runs the handler for each claimed row and completes them', async () => {
+    const ids = await seed(3);
+    const seen: string[] = [];
+    const n = await processBatch(db, outbox, async (_tx, c) => void seen.push(c.id), config());
+    expect(n).toBe(3);
+    expect(seen.sort()).toEqual([...ids].sort());
+    for (const id of ids) expect((await row(id)).status).toBe('PUBLISHED');
+  });
+
+  it('returns 0 and calls nothing when no row is due', async () => {
+    const handler = vi.fn();
+    expect(await processBatch(db, outbox, handler, config())).toBe(0);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('rolls back what a failing handler wrote, records the failure, and still completes the others', async () => {
+    const [bad, good] = await seed(2);
+    await processBatch(
+      db,
+      outbox,
+      async (tx, c) => {
+        await tx.update(outboxEvents).set({ payload: { v: 1 } }).where(eq(outboxEvents.id, c.id));
+        if (c.id === bad) throw new Error('handler blew up');
+      },
+      config(),
+    );
+    const failed = await row(bad!);
+    expect(failed.status).toBe('RETRYING');
+    expect(failed.payload).toEqual({ v: 0 }); // the handler's write was rolled back
+    expect(failed.lastError).toBe('handler blew up');
+    expect(failed.nextRetryAt).toEqual(new Date(clock.now().getTime() + 30_000));
+    expect(failed.attempts).toBe(1);
+    const ok = await row(good!);
+    expect(ok.status).toBe('PUBLISHED');
+    expect(ok.payload).toEqual({ v: 1 });
+  });
+
+  it('retries after the delay and ends as FAILED after maxAttempts', async () => {
+    const [id] = await seed(1);
+    const alwaysFails = async () => {
+      throw new Error('nope');
+    };
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      expect(await processBatch(db, outbox, alwaysFails, config())).toBe(1);
+      expect((await row(id!)).attempts).toBe(attempt);
+      expect(await processBatch(db, outbox, alwaysFails, config())).toBe(0); // not due until the delay has passed
+      clock.advance(30_000);
+    }
+    expect((await row(id!)).status).toBe('FAILED');
+    expect(await processBatch(db, outbox, alwaysFails, config())).toBe(0);
+  });
+
+  it('keeps a non-Error throw readable in last_error', async () => {
+    const [id] = await seed(1);
+    await processBatch(db, outbox, async () => Promise.reject('plain string'), config());
+    expect((await row(id!)).lastError).toBe('plain string');
   });
 });
